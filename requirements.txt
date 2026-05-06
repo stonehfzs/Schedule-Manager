@@ -1,0 +1,4 @@
+python-tk
+pyinstaller
+requests
+PyQt6
