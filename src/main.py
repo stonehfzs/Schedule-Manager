@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
     QLineEdit, QPushButton, QListWidget, QListWidgetItem, QTextEdit, 
     QLabel, QMessageBox, QFrame, QTimeEdit, QTabWidget, QSystemTrayIcon, QMenu,
-    QGraphicsOpacityEffect
+    QGraphicsOpacityEffect, QScrollArea, QSizePolicy, QDialog, QComboBox
 )
 from PyQt6.QtGui import QIcon, QAction, QColor
 from PyQt6.QtCore import Qt, QPoint, QPropertyAnimation, QEasingCurve
@@ -19,9 +19,10 @@ from utils.recurrence import get_tasks_for_date_logic
 class ScheduleManager(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
+        # 使用子类化窗口标志或在显示后修改
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.resize(1000, 700)
+        self.resize(1150, 800)
         
         # 数据路径
         self.app_data_path = os.path.join(os.environ.get('APPDATA', '.'), 'ScheduleManager')
@@ -98,6 +99,32 @@ class ScheduleManager(QMainWindow):
                 background: rgba(255, 255, 255, 0.05); 
                 border: 1px solid rgba(255, 255, 255, 0.08);
                 border-radius: 20px; 
+            }}
+            QScrollArea {{
+                border: none;
+                background: transparent;
+            }}
+            QScrollArea QWidget {{
+                background: transparent;
+            }}
+            /* 滚动条美化 */
+            QScrollBar:vertical {{
+                border: none;
+                background: rgba(0, 0, 0, 0.1);
+                width: 8px;
+                border-radius: 4px;
+                margin: 0;
+            }}
+            QScrollBar::handle:vertical {{
+                background: rgba(255, 255, 255, 0.1);
+                border-radius: 4px;
+                min-height: 20px;
+            }}
+            QScrollBar::handle:vertical:hover {{
+                background: rgba(255, 255, 255, 0.2);
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
             }}
             QPushButton#ActionBtn {{ 
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {accent}, stop:1 #d90429); 
@@ -233,10 +260,6 @@ class ScheduleManager(QMainWindow):
         self.calendar.selectionChanged.connect(self.on_date_selected)
         left_panel.addWidget(self.calendar)
         
-        self.stats_label = QLabel("今日任务数: 0")
-        self.stats_label.setObjectName("StatsLabel")
-        left_panel.addWidget(self.stats_label)
-
         nav_layout = QHBoxLayout()
         self.config_btn = QPushButton("⚙ 设置"); self.config_btn.setObjectName("NavBtn")
         self.min_btn = QPushButton("最小化"); self.min_btn.setObjectName("NavBtn")
@@ -245,10 +268,17 @@ class ScheduleManager(QMainWindow):
         left_panel.addLayout(nav_layout)
         main_layout.addLayout(left_panel, 3)
 
-        # 右侧
-        right_panel = QVBoxLayout()
+        # 右侧 - 使用 QScrollArea 提供滚动
+        self.right_scroll_area = QScrollArea()
+        self.right_scroll_area.setWidgetResizable(True)
+        self.right_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.right_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.right_scroll_area.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
+        self.right_scroll_area.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
         self.detail_card = QFrame(); self.detail_card.setObjectName("Panel")
         card_layout = QVBoxLayout(self.detail_card)
+        card_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinAndMaxSize)
         
         date_pick_layout = QHBoxLayout()
         self.date_picker = QLineEdit()
@@ -273,6 +303,24 @@ class ScheduleManager(QMainWindow):
         
         self.time_selector = TimeRangeSelector()
         range_layout.addWidget(self.time_selector)
+
+        # 跨天结束日期
+        self.range_end_date = QLineEdit()
+        self.range_end_date.setPlaceholderText("结束日期 (可选, YYYY-MM-DD)")
+        self.range_end_date.setStyleSheet("background: rgba(0,0,0,0.3); color: white; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 5px;")
+        range_layout.addWidget(self.range_end_date)
+        
+        self.range_level = QComboBox()
+        self.range_level.addItems(["🟡 普通", "🟠 重要", "🔴 紧急"])
+        self.range_level.setEditable(True) 
+        self.range_level.setStyleSheet("""
+            QComboBox { 
+                background: rgba(0,0,0,0.3); color: white; border: 1px solid rgba(255,255,255,0.1); 
+                border-radius: 8px; padding: 5px; min-height: 30px;
+            }
+            QComboBox QAbstractItemView { background: #1a1b2e; color: white; selection-background-color: #ef233c; }
+        """)
+        range_layout.addWidget(self.range_level)
         
         self.repeat_check = AnimatedComboBox(["不重复", "每周重复", "每隔一周", "每月重复"])
         range_layout.addWidget(self.repeat_check)
@@ -298,7 +346,16 @@ class ScheduleManager(QMainWindow):
         ddl_layout.addWidget(self.ddl_content)
         d_layout = QHBoxLayout()
         self.ddl_selector = DDLTimeSelector()
-        self.ddl_level = AnimatedComboBox(["🟡 普通", "🟠 重要", "🔴 紧急"])
+        self.ddl_level = QComboBox()
+        self.ddl_level.addItems(["🟡 普通", "🟠 重要", "🔴 紧急"])
+        self.ddl_level.setEditable(True)
+        self.ddl_level.setStyleSheet("""
+            QComboBox { 
+                background: rgba(0,0,0,0.3); color: white; border: 1px solid rgba(255,255,255,0.1); 
+                border-radius: 8px; padding: 5px; min-height: 30px;
+            }
+            QComboBox QAbstractItemView { background: #1a1b2e; color: white; selection-background-color: #ef233c; }
+        """)
         d_layout.addWidget(self.ddl_selector, 1)
         d_layout.addWidget(self.ddl_level, 1)
         ddl_layout.addLayout(d_layout)
@@ -316,15 +373,18 @@ class ScheduleManager(QMainWindow):
         self.tabs.addTab(self.tab_ddl, "🚨 DDL模式")
         
         card_layout.addWidget(self.tabs)
-        self.task_list = QListWidget(); card_layout.addWidget(self.task_list)
+        self.task_list = QListWidget()
+        self.task_list.setMinimumHeight(400)
+        card_layout.addWidget(self.task_list)
         
         s_layout = QHBoxLayout()
         self.pull_btn = QPushButton("☁ 下载"); self.push_btn = QPushButton("🚀 上传")
+        self.pull_btn.setObjectName("NavBtn"); self.push_btn.setObjectName("NavBtn")
         s_layout.addWidget(self.pull_btn); s_layout.addWidget(self.push_btn)
         card_layout.addLayout(s_layout)
 
-        right_panel.addWidget(self.detail_card)
-        main_layout.addLayout(right_panel, 4)
+        self.right_scroll_area.setWidget(self.detail_card)
+        main_layout.addWidget(self.right_scroll_area, 3)
 
         # 逻辑
         self.tabs.currentChanged.connect(self.animate_tab_change)
@@ -398,16 +458,16 @@ class ScheduleManager(QMainWindow):
         selected_date = self.calendar.selectedDate()
         tasks = get_tasks_for_date_logic(self.all_data, selected_date)
         
-        self.stats_label.setText(f"任务总数: {len(tasks)}")
         self.calendar.set_tasks(self.all_data) 
         
         for t in tasks:
             c = t.get('color', '#ef233c')
             prefix = "🔄 " if t.get("repeat") != "不重复" else ""
+            level = t.get('level', '🟡 普通')
             if t['type'] == 'range': 
-                title_txt = f"{prefix}[{t['start']} - {t['end']}] {t['title']}"
+                title_txt = f"{prefix}[{t['start']} - {t['end']}] {level} | {t['title']}"
             else: 
-                title_txt = f"DDL: {t['time']} | {t['level']} | {t['title']}"
+                title_txt = f"DDL: {t['time']} | {level} | {t['title']}"
             
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, t)
@@ -416,68 +476,152 @@ class ScheduleManager(QMainWindow):
             self.task_list.addItem(item)
 
     def on_task_clicked(self, item):
-        current_row = self.task_list.row(item)
-        selected_date = self.calendar.selectedDate()
-        tasks = get_tasks_for_date_logic(self.all_data, selected_date)
-        
-        for i in range(self.task_list.count()):
-            it = self.task_list.item(i)
-            task_data = tasks[i]
-            
-            prefix = "🔄 " if task_data.get("repeat") != "不重复" else ""
-            if task_data['type'] == 'range': 
-                base_txt = f"{prefix}[{task_data['start']} - {task_data['end']}] {task_data['title']}"
-            else: 
-                base_txt = f"DDL: {task_data['time']} | {task_data['level']} | {task_data['title']}"
-            
-            if i == current_row:
-                self.show_task_editor(it, task_data, base_txt, i)
-            else:
-                self.task_list.setItemWidget(it, None)
-                it.setText(base_txt)
+        task_data = item.data(Qt.ItemDataRole.UserRole)
+        self.show_independent_editor(item, task_data)
 
-    def show_task_editor(self, item, task_data, base_txt, index):
-        editor_widget = QWidget()
-        editor_layout = QVBoxLayout(editor_widget)
-        editor_layout.setContentsMargins(10, 5, 10, 5)
+    def show_independent_editor(self, item, task_data):
+        # 创建一个独立的对话框窗口
+        dialog = QDialog(self)
+        dialog.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        dialog.setFixedSize(600, 650)
         
-        title_label = QLabel(base_txt)
-        title_label.setStyleSheet("font-weight: bold; color: white;")
-        editor_layout.addWidget(title_label)
+        # 背景美化
+        container = QFrame(dialog)
+        container.setFixedSize(600, 650)
+        accent = task_data.get('color', '#3a86ff')
+        container.setStyleSheet(f"""
+            QFrame {{
+                background: #1a1a2e;
+                border: 2px solid {accent};
+                border-radius: 20px;
+            }}
+            QLabel {{ color: #eee; font-size: 14px; border: none; background: transparent; }}
+            QLineEdit, QTextEdit {{ 
+                background: rgba(0,0,0,0.3); 
+                color: white; 
+                border: 1px solid rgba(255,255,255,0.1); 
+                border-radius: 8px; 
+                padding: 10px;
+                font-size: 15px;
+            }}
+        """)
         
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(30, 30, 30, 30)
+        layout.setSpacing(20)
+
+        # 头部标题
+        header = QLabel("✏️ 修改任务详情")
+        header.setStyleSheet("font-size: 20px; font-weight: bold; color: white;")
+        layout.addWidget(header)
+        
+        # 标题行
+        layout.addWidget(QLabel("📌 任务名称:"))
+        title_edit = QLineEdit(task_data['title'])
+        layout.addWidget(title_edit)
+
+        # 紧急程度
+        layout.addWidget(QLabel("🚦 紧急程度:"))
+        level_combo = QComboBox()
+        level_combo.addItems(["🟡 普通", "🟠 重要", "🔴 紧急"])
+        level_combo.setEditable(True)
+        level_combo.setStyleSheet("""
+            QComboBox { 
+                background: rgba(0,0,0,0.3); color: white; border: 1px solid rgba(255,255,255,0.1); 
+                border-radius: 8px; padding: 5px; 
+            }
+            QComboBox QAbstractItemView { background: #1a1b2e; color: white; selection-background-color: #ef233c; }
+        """)
+        level_combo.setCurrentText(task_data.get('level', "🟡 普通"))
+        layout.addWidget(level_combo)
+
+        # 跨天日期设定
+        if task_data['type'] == 'range':
+            layout.addWidget(QLabel("📅 结束日期 (跨天):"))
+            end_date_edit = QLineEdit(task_data.get('end_date', ''))
+            end_date_edit.setPlaceholderText("YYYY-MM-DD")
+            layout.addWidget(end_date_edit)
+
+        # 时间段修改
+        layout.addWidget(QLabel("⏰ 时间设定:"))
+        time_box = QHBoxLayout()
+        if task_data['type'] == 'range':
+            start_edit = QLineEdit(task_data['start'])
+            end_edit = QLineEdit(task_data['end'])
+            time_box.addWidget(start_edit); time_box.addWidget(QLabel("至")); time_box.addWidget(end_edit)
+        else:
+            time_edit = QLineEdit(task_data['time'])
+            time_box.addWidget(time_edit)
+        layout.addLayout(time_box)
+
+        # 内容修改
+        layout.addWidget(QLabel("📝 详细内容:"))
         content_edit = QTextEdit()
         content_edit.setPlainText(task_data.get('content', ''))
-        content_edit.setPlaceholderText("在此修改具体内容...")
-        content_edit.setMaximumHeight(100)
-        content_edit.setStyleSheet("background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; color: #edf2f4;")
-        editor_layout.addWidget(content_edit)
+        layout.addWidget(content_edit)
         
-        save_btn = QPushButton("保存修改")
-        save_btn.setObjectName("NavBtn")
+        # 颜色修改
+        color_section = QHBoxLayout()
+        color_display = QFrame()
+        color_display.setFixedSize(30, 30)
+        color_display.setStyleSheet(f"background: {task_data.get('color', '#ef233c')}; border-radius: 15px; border: 2px solid rgba(255,255,255,0.2);")
+        pick_btn = QPushButton("🎨 更换颜色")
+        pick_btn.setStyleSheet("background: rgba(255,255,255,0.05); color: white; border-radius: 8px; padding: 5px 15px;")
         
-        def save_changes():
-            new_content = content_edit.toPlainText().strip()
-            if task_data.get("repeat") != "不重复":
-                for rt in self.all_data.get("recurring", []):
-                    if rt["title"] == task_data["title"] and rt["start"] == task_data["start"]:
-                        rt['content'] = new_content
-                        break
-            else:
-                date_str = self.calendar.selectedDate().toString("yyyy-MM-dd")
-                date_tasks = self.all_data.get(date_str, [])
-                for dt in date_tasks:
-                    if dt["title"] == task_data["title"] and dt.get("start") == task_data.get("start"):
-                        dt['content'] = new_content
-                        break
+        current_color = [task_data.get('color', '#ef233c')]
+        def change_color():
+            if not hasattr(self, 'picker'): self.picker = AnimatedColorPicker(self)
+            try: self.picker.color_selected.disconnect()
+            except: pass
+            self.picker.color_selected.connect(lambda c: [
+                color_display.setStyleSheet(f"background: {c}; border-radius: 15px; border: 2px solid rgba(255,255,255,0.2);"),
+                container.setStyleSheet(container.styleSheet().replace(current_color[0], c)),
+                current_color.clear(),
+                current_color.append(c)
+            ])
+            self.picker.show_at(pick_btn.mapToGlobal(QPoint(0, 0)))
+        
+        pick_btn.clicked.connect(change_color)
+        color_section.addWidget(color_display); color_section.addWidget(pick_btn); color_section.addStretch()
+        layout.addLayout(color_section)
+
+        # 底部按钮
+        btn_layout = QHBoxLayout()
+        cancel_btn = QPushButton("取消")
+        cancel_btn.setStyleSheet("background: rgba(255,255,255,0.05); color: #aaa; border-radius: 8px; padding: 10px 20px;")
+        cancel_btn.clicked.connect(dialog.reject)
+        
+        save_btn = QPushButton("💾 保存修改")
+        save_btn.setStyleSheet(f"background: {accent}; color: white; font-weight: bold; border-radius: 8px; padding: 10px 30px;")
+        
+        def do_save():
+            date_str = self.calendar.selectedDate().toString("yyyy-MM-dd")
+            target_list = self.all_data.get("recurring", []) if task_data.get("repeat") != "不重复" else self.all_data.get(date_str, [])
             
+            for t in target_list:
+                if t['title'] == task_data['title'] and t.get('start') == task_data.get('start') and t.get('time') == task_data.get('time'):
+                    t['title'] = title_edit.text()
+                    t['content'] = content_edit.toPlainText()
+                    t['color'] = current_color[0]
+                    t['level'] = level_combo.currentText()
+                    if t['type'] == 'range':
+                        t['start'] = start_edit.text(); t['end'] = end_edit.text()
+                        t['end_date'] = end_date_edit.text().strip()
+                    else:
+                        t['time'] = time_edit.text()
+                    break
             self.data_mgr.save_local(self.all_data)
             self.refresh_list()
+            dialog.accept()
             
-        save_btn.clicked.connect(save_changes)
-        editor_layout.addWidget(save_btn, alignment=Qt.AlignmentFlag.AlignRight)
+        save_btn.clicked.connect(do_save)
+        btn_layout.addWidget(cancel_btn); btn_layout.addStretch(); btn_layout.addWidget(save_btn)
+        layout.addLayout(btn_layout)
         
-        item.setSizeHint(editor_widget.sizeHint())
-        self.task_list.setItemWidget(item, editor_widget)
+        # 居中对齐
+        dialog.move(self.geometry().center() - dialog.rect().center())
+        dialog.exec()
 
     def add_range_task(self):
         title = self.range_title.text().strip()
@@ -491,6 +635,8 @@ class ScheduleManager(QMainWindow):
             "type": "range", "title": title, "content": content,
             "start": start_t, 
             "end": end_t, 
+            "end_date": self.range_end_date.text().strip(),
+            "level": self.range_level.currentText(),
             "color": self.current_range_color,
             "repeat": rep_type,
             "start_date": selected_date.toString("yyyy-MM-dd")
@@ -506,7 +652,7 @@ class ScheduleManager(QMainWindow):
             if date_str not in self.all_data: self.all_data[date_str] = []
             self.all_data[date_str].append(task_obj)
 
-        self.data_mgr.save_local(self.all_data); self.refresh_list(); self.range_title.clear(); self.range_content.clear()
+        self.data_mgr.save_local(self.all_data); self.refresh_list(); self.range_title.clear(); self.range_content.clear(); self.range_end_date.clear()
 
     def add_ddl_task(self):
         title = self.ddl_title.text().strip()

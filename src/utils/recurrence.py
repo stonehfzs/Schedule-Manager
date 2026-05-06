@@ -5,8 +5,25 @@ def get_tasks_for_date_logic(all_data, date):
     day_of_week = date.dayOfWeek()
     day_of_month = date.day()
     
-    # 1. 获取普通任务
-    tasks = list(all_data.get(date_str, []))
+    tasks = []
+    
+    # 1. 扫描所有日期键，寻找普通跨天任务
+    for k, v in all_data.items():
+        if k == "recurring": continue
+        current_k_date = QDate.fromString(k, "yyyy-MM-dd")
+        if not current_k_date.isValid(): continue
+        
+        for t in v:
+            # 如果是当前选中的日期，或者是跨天任务且当前日期在范围内
+            is_today = (k == date_str)
+            end_date_str = t.get("end_date")
+            
+            if is_today:
+                tasks.append(t)
+            elif end_date_str:
+                end_date = QDate.fromString(end_date_str, "yyyy-MM-dd")
+                if end_date.isValid() and current_k_date <= date <= end_date:
+                    tasks.append(t)
     
     # 2. 获取重复任务
     recurring_list = all_data.get("recurring", [])

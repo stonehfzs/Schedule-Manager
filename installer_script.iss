@@ -6,8 +6,8 @@
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
 AppId={{E6A0F1B2-C6E7-4F6D-9A4B-3D7C5B8B9A1A}
 AppName=桌面便笺日程助手
-AppVersion=1.0
-;AppVerName=桌面便笺日程助手 1.0
+AppVersion=1.1.0
+;AppVerName=桌面便笺日程助手 1.1.0
 AppPublisher=Personal
 DefaultDirName={autopf}\DesktopStickyNotes
 DisableProgramGroupPage=yes
